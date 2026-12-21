@@ -1,0 +1,64 @@
+"""Code-verifier run: each question -> worker writes Python -> we run it and
+compare with that worker's saved chain-of-thought answer.
+
+Needs results/baseline_<model>.csv (same --n/--split) for the CoT answers.
+Run:  python scripts/verify.py --model qwen2.5:3b --n 100
+"""
+import argparse, csv, sys, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from trustmas.data import load_gsm8k, is_correct
+from trustmas.llm import ask_code
+from trustmas.verifier import extract_code, run_code, agrees
+from tqdm import tqdm
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--model", default="qwen2.5:3b")
+ap.add_argument("--n", type=int, default=20)
+ap.add_argument("--split", default="test")
+a = ap.parse_args()
+
+tag = a.model.replace(":", "_")
+base = Path("results") / f"baseline_{tag}.csv"
+if not base.exists():
+    sys.exit(f"Missing {base} - run: python scripts/baseline.py --model {a.model} --n {a.n}")
+with open(base, newline="") as f:
+    cot = {int(r["id"]): r for r in csv.DictReader(f)}
+
+out = Path("results") / f"verify_{tag}.csv"
+fields = ["id", "gold", "cot", "code", "ran", "error", "agree",
+          "cot_correct", "code_correct", "sec"]
+rows = []
+with open(out, "w", newline="") as f:
+    w = csv.DictWriter(f, fields); w.writeheader(); f.flush()
+    for p in tqdm(load_gsm8k(a.split, a.n)):
+        if p["id"] not in cot or cot[p["id"]]["gold"] != p["gold"]:
+            sys.exit(f"{base} doesn't match question {p['id']}: rerun the baseline "
+                     "with the same --n/--split.")
+        t = time.time()
+        try:
+            res = run_code(extract_code(ask_code(a.model, p["question"])))
+        except Exception as e:  # timeout / connection error talking to Ollama
+            res = {"ok": False, "output": None, "error": type(e).__name__}
+        c = cot[p["id"]]["pred"] or None
+        row = {"id": p["id"], "gold": p["gold"], "cot": c, "code": res["output"],
+               "ran": int(res["ok"]), "error": res["error"],
+               "agree": int(agrees(c, res["output"])),
+               "cot_correct": int(is_correct(c, p["gold"])),
+               "code_correct": int(is_correct(res["output"], p["gold"])),
+               "sec": round(time.time() - t, 1)}
+        rows.append(row); w.writerow(row); f.flush()
+
+n = len(rows)
+s = lambda k, rs=rows: sum(r[k] for r in rs)
+ag = [r for r in rows if r["agree"]]
+dis = [r for r in rows if not r["agree"]]
+acc = lambda rs: f"{s('cot_correct', rs)}/{len(rs)} = {s('cot_correct', rs)/len(rs):.1%}" if rs else "n/a"
+print(f"{a.model} on {n} questions")
+print(f"  code ran OK        {s('ran')/n:6.1%}")
+print(f"  code accuracy      {s('code_correct')/n:6.1%}")
+print(f"  CoT accuracy       {s('cot_correct')/n:6.1%}")
+print(f"  code agrees w/ CoT {len(ag)/n:6.1%}")
+print(f"  CoT right when code AGREES:    {acc(ag)}")
+print(f"  CoT right when code DISAGREES: {acc(dis)}")
+print(f"-> {out}")
