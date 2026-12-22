@@ -25,6 +25,11 @@ questions are shuffled with a fixed seed, so every model sees the same ones.
 | 3. Code verifier (model writes Python, we run it) | `python scripts\verify.py --model qwen2.5:3b --n 100` | `results\verify_<model>.csv` |
 | 4. Calibration data: steps 1 and 3 again with `--split train` | `... --split train` | `results\*_train.csv` |
 | 5. Trust scorer: calibrate on train, evaluate on test | `python scripts\trust_eval.py` | `results\trust_eval.csv`, `results\trust_params.json` |
+| Tuning (train only, test untouched) | `python scripts\trust_eval.py --cv 5 [--variant v2]` | printed |
+| Re-ask step (train only while tuning) | `python scripts\reask_eval.py --split train --variant v2` | `results\reask_train_v2.csv` |
+
+`verify.py --prompt v2` uses the improved code prompt; its files get a `_v2`
+suffix, and every generated program is saved to `results\programs_*.jsonl`.
 
 Run steps 1, 3 and 4 once per model (`qwen2.5:3b`, `llama3.2:3b`, `gemma2:2b`).
 The trust scorer never sees test answers while calibrating.
@@ -52,9 +57,11 @@ src/trustmas/
   vote.py      majority vote (non-trust baseline)
   verifier.py  extract + run model-written Python (guarded, isolated, time-limited)
   trust.py     per-worker trust calibration + evidence-weighted trust vote
-  paths.py     result file names (train-split files get a _train suffix)
-scripts/       baseline.py, majority_vote.py, verify.py, trust_eval.py
-tests/         unit tests for voting, the verifier and the trust scorer
+  pipeline.py  solve(): the full loop for one question (workers -> verifier ->
+               trust vote -> re-ask when the winner isn't code-verified)
+  paths.py     result file names (_train / _v2 suffixes)
+scripts/       baseline.py, majority_vote.py, verify.py, trust_eval.py, reask_eval.py
+tests/         unit tests for voting, the verifier, trust scorer and pipeline
 ```
 
 ## Results so far (GSM8K test split, 100 questions)
@@ -64,12 +71,28 @@ tests/         unit tests for voting, the verifier and the trust scorer
 | llama3.2:3b | 78% |
 | gemma2:2b | 65% |
 | Majority vote (3 workers) | 80% |
-| Oracle: any worker right (upper bound) | 87% |
+| Verified-first rule | 81% |
+| **TrustMAS trust vote** (code prompt v1, calibrated on 100 train questions) | **85%** |
+| Oracle: any worker's answer or code right (upper bound) | 95% |
 
-All three workers disagree on 17/100 questions; that is where trust scoring
-has to beat voting.
+vs majority vote: trust fixed 6 questions, broke 1 (p = 0.13 on 100 questions,
+not yet significant).
+
+## Optimisation log (train split only; test untouched)
+| Change | 5-fold CV on train |
+|---|---|
+| v1 setup | trust vote 93% (majority 90%, best single 93%) |
+| v2 code prompt + verifier prints trailing `answer = ...` | 92% (more programs run: qwen 90->97%, gemma 91->96%) |
+| + re-ask when winner not code-verified (v2) | 94% -> 94% (8 workers re-verified, 1 winner changed) |
+| + re-ask with v1 prompt | 94% -> 95% (+1 question) |
+
+(Re-ask rows calibrate and score on the same 100 train questions, so they
+compare with/without re-ask, not with the CV rows.)
+
+Train is near its ceiling (oracle 98-99%), so 100 train questions can't show
+small gains. Next: more calibration questions (300) before further tuning.
 
 ## Next
-- Code-verifier runs on 100 questions for all three workers
-- Trust scorer (calibrated on the train split)
-- Planner, then the full TrustMAS vs. majority vote comparison
+- 300 train + 300 test questions for a significant final comparison
+- Planner
+- API, frontend, Docker test

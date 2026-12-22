@@ -25,6 +25,14 @@ def test_bare_last_expression_is_printed():
     assert run_code("x = 6\ny = x / 2 + 4\nx + y")["output"] == "13.0"
 
 
+def test_trailing_assignment_is_printed():
+    assert run_code("import math\nx = 7.9\nanswer = math.floor(x)")["output"] == "7"
+
+
+def test_trailing_assignment_not_printed_if_program_prints():
+    assert run_code("print(1)\nanswer = 2")["output"] == "1"
+
+
 def test_print_call_is_not_wrapped_twice():
     assert run_code("print(5)")["output"] == "5"
 

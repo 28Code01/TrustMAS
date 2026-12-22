@@ -37,6 +37,13 @@ def _print_last_expression(code: str) -> str:
             and getattr(last.value.func, "id", None) == "print")):
         last.value = ast.Call(ast.Name("print", ast.Load()), [last.value], [])
         return ast.unparse(ast.fix_missing_locations(tree))
+    # ...or end with `answer = ...` and never print it
+    if (isinstance(last, (ast.Assign, ast.AugAssign, ast.AnnAssign))
+            and not any(isinstance(n, ast.Call) and getattr(n.func, "id", None) == "print"
+                        for n in ast.walk(tree))):
+        target = last.targets[-1] if isinstance(last, ast.Assign) else last.target
+        if isinstance(target, ast.Name):
+            return code + f"\nprint({target.id})\n"
     return code
 
 
