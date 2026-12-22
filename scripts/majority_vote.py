@@ -10,16 +10,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from trustmas.data import is_correct
 from trustmas.vote import majority_vote
+from trustmas.paths import result_path
 
 ap = argparse.ArgumentParser()
+ap.add_argument("--split", default="test")
 ap.add_argument("--models", nargs="+", default=["qwen2.5:3b", "llama3.2:3b", "gemma2:2b"])
 a = ap.parse_args()
 
 
 def load(model):
-    path = Path("results") / f"baseline_{model.replace(':', '_')}.csv"
+    path = result_path("baseline", model, a.split)
     if not path.exists():
-        sys.exit(f"Missing {path} - run: python scripts/baseline.py --model {model} --n 100")
+        sys.exit(f"Missing {path} - run: python scripts/baseline.py --model {model} --n 100 --split {a.split}")
     with open(path, newline="") as f:
         return {r["id"]: r for r in csv.DictReader(f)}
 
@@ -54,7 +56,7 @@ for m in a.models:
 print(f"  {'majority vote':<14} {pct('correct'):6.1%}   ({sum(r['tie'] for r in rows)} ties -> {a.models[0]})")
 print(f"  {'oracle (any)':<14} {pct('any_correct'):6.1%}   upper bound for any way of picking an answer")
 
-out = Path("results") / "majority_vote.csv"
+out = result_path("majority_vote", split=a.split)
 with open(out, "w", newline="") as f:
     w = csv.DictWriter(f, rows[0].keys()); w.writeheader(); w.writerows(rows)
 print(f"-> {out}")

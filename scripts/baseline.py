@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from trustmas.data import load_gsm8k, extract_number, is_correct
 from trustmas.llm import ask
+from trustmas.paths import result_path
 from tqdm import tqdm
 
 ap = argparse.ArgumentParser()
@@ -14,7 +15,7 @@ ap.add_argument("--n", type=int, default=20)
 ap.add_argument("--split", default="test")
 a = ap.parse_args()
 
-out = Path("results") / f"baseline_{a.model.replace(':','_')}.csv"
+out = result_path("baseline", a.model, a.split)
 out.parent.mkdir(exist_ok=True)
 fields = ["id", "gold", "pred", "correct", "sec", "error"]
 

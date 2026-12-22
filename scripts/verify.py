@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from trustmas.data import load_gsm8k, is_correct
 from trustmas.llm import ask_code
 from trustmas.verifier import extract_code, run_code, agrees
+from trustmas.paths import result_path
 from tqdm import tqdm
 
 ap = argparse.ArgumentParser()
@@ -18,14 +19,13 @@ ap.add_argument("--n", type=int, default=20)
 ap.add_argument("--split", default="test")
 a = ap.parse_args()
 
-tag = a.model.replace(":", "_")
-base = Path("results") / f"baseline_{tag}.csv"
+base = result_path("baseline", a.model, a.split)
 if not base.exists():
-    sys.exit(f"Missing {base} - run: python scripts/baseline.py --model {a.model} --n {a.n}")
+    sys.exit(f"Missing {base} - run: python scripts/baseline.py --model {a.model} --n {a.n} --split {a.split}")
 with open(base, newline="") as f:
     cot = {int(r["id"]): r for r in csv.DictReader(f)}
 
-out = Path("results") / f"verify_{tag}.csv"
+out = result_path("verify", a.model, a.split)
 fields = ["id", "gold", "cot", "code", "ran", "error", "agree",
           "cot_correct", "code_correct", "sec"]
 rows = []

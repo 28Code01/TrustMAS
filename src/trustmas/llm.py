@@ -1,7 +1,9 @@
 """Thin Ollama client. One function = one worker call."""
+import os
 import requests
 
-OLLAMA = "http://localhost:11434/api/generate"
+# OLLAMA_URL lets the Docker container reach Ollama running on the host.
+OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434").rstrip("/") + "/api/generate"
 
 
 def _generate(model: str, prompt: str, timeout: int = 300) -> str:

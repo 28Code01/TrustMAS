@@ -1,0 +1,19 @@
+# Usage (Ollama must be running on the host):
+#   docker compose build
+#   docker compose run --rm trustmas                       # run the tests
+#   docker compose run --rm trustmas python scripts/baseline.py --model qwen2.5:3b --n 20
+#   docker compose run --rm trustmas python scripts/trust_eval.py
+services:
+  trustmas:
+    build: .
+    environment:
+      OLLAMA_URL: http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./results:/app/results           # results land in your project folder
+      - hf-cache:/home/trustmas/.cache   # GSM8K download is kept between runs
+    mem_limit: 1g                        # the app is light; the models run in host Ollama
+
+volumes:
+  hf-cache:
