@@ -13,6 +13,7 @@ from trustmas.data import load_gsm8k, is_correct
 from trustmas.llm import ask_code, CODE_PROMPTS
 from trustmas.verifier import extract_code, run_code, agrees
 from trustmas.paths import result_path
+from trustmas.resume import finished_rows
 from tqdm import tqdm
 
 ap = argparse.ArgumentParser()
@@ -20,6 +21,7 @@ ap.add_argument("--model", default="qwen2.5:3b")
 ap.add_argument("--n", type=int, default=20)
 ap.add_argument("--split", default="test")
 ap.add_argument("--prompt", default="v1", choices=sorted(CODE_PROMPTS))
+ap.add_argument("--resume", action="store_true", help="keep finished rows, do the rest")
 a = ap.parse_args()
 
 base = result_path("baseline", a.model, a.split)
@@ -32,10 +34,17 @@ out = result_path("verify", a.model, a.split, a.prompt)
 prog_out = result_path("programs", a.model, a.split, a.prompt, ext="jsonl")
 fields = ["id", "gold", "cot", "code", "ran", "error", "agree",
           "cot_correct", "code_correct", "sec"]
-rows = []
-with open(out, "w", newline="") as f, open(prog_out, "w", encoding="utf-8") as pf:
-    w = csv.DictWriter(f, fields); w.writeheader(); f.flush()
-    for p in tqdm(load_gsm8k(a.split, a.n)):
+questions = load_gsm8k(a.split, a.n)
+gold = {str(p["id"]): p["gold"] for p in questions}
+# Reuse a row only if it was checked against the same CoT answer we have now.
+rows = finished_rows(out, lambda r: gold.get(r["id"]) == r["gold"] and int(r["id"]) in cot
+                     and r["cot"] == cot[int(r["id"])]["pred"]) if a.resume else []
+for r in rows:
+    r.update({k: int(r[k]) for k in ("ran", "agree", "cot_correct", "code_correct")})
+done = {r["id"] for r in rows}
+with open(out, "w", newline="") as f, open(prog_out, "a" if rows else "w", encoding="utf-8") as pf:
+    w = csv.DictWriter(f, fields); w.writeheader(); w.writerows(rows); f.flush()
+    for p in tqdm([p for p in questions if str(p["id"]) not in done]):
         if p["id"] not in cot or cot[p["id"]]["gold"] != p["gold"]:
             sys.exit(f"{base} doesn't match question {p['id']}: rerun the baseline "
                      "with the same --n/--split.")

@@ -25,6 +25,7 @@ questions are shuffled with a fixed seed, so every model sees the same ones.
 | 3. Code verifier (model writes Python, we run it) | `python scripts\verify.py --model qwen2.5:3b --n 100` | `results\verify_<model>.csv` |
 | 4. Calibration data: steps 1 and 3 again with `--split train` | `... --split train` | `results\*_train.csv` |
 | 5. Trust scorer: calibrate on train, evaluate on test | `python scripts\trust_eval.py` | `results\trust_eval.csv`, `results\trust_params.json` |
+| 6. Final comparison, 300 train + 300 test | `python scripts\final_eval.py --n 300` | printed, `results\trust_params_v2.json` |
 | Tuning (train only, test untouched) | `python scripts\trust_eval.py --cv 5 [--variant v2]` | printed |
 | Re-ask step (train only while tuning) | `python scripts\reask_eval.py --split train --variant v2` | `results\reask_train_v2.csv` |
 
@@ -33,9 +34,24 @@ suffix, and every generated program is saved to `results\programs_*.jsonl`.
 
 Run steps 1, 3 and 4 once per model (`qwen2.5:3b`, `llama3.2:3b`, `gemma2:2b`).
 The trust scorer never sees test answers while calibrating.
-Every script saves results as it goes, so a crash keeps finished work.
+Every script saves results as it goes, so a crash keeps finished work. Add
+`--resume` to `baseline.py` or `verify.py` to continue from the saved rows.
+
+Step 6 needs steps 1, 3 and 4 with `--n 300`, and `--prompt v2` for `verify.py`.
+It refuses to run on incomplete data.
 
 Tests: `python -m pytest -q tests`
+
+## API
+Needs Ollama running and `results\trust_params_v2.json` (written by step 6).
+```
+python -m uvicorn trustmas.api:app --app-dir src --host 127.0.0.1 --port 8000
+```
+- `GET /health`: is the server up, and is it busy
+- `POST /solve` with `{"question": "..."}`: answer, trust ranking, each worker's
+  answer and program. One question at a time, about 50 s on CPU.
+
+Keep it on `127.0.0.1`: it runs model-written code on this PC.
 
 ## Docker
 Only the app runs in Docker; Ollama keeps running on Windows (lighter on a
@@ -59,12 +75,37 @@ src/trustmas/
   trust.py     per-worker trust calibration + evidence-weighted trust vote
   pipeline.py  solve(): the full loop for one question (workers -> verifier ->
                trust vote -> re-ask when the winner isn't code-verified)
+  api.py       FastAPI backend: /health and /solve
+  resume.py    reads saved rows so interrupted runs can continue
   paths.py     result file names (_train / _v2 suffixes)
-scripts/       baseline.py, majority_vote.py, verify.py, trust_eval.py, reask_eval.py
-tests/         unit tests for voting, the verifier, trust scorer and pipeline
+scripts/       baseline.py, majority_vote.py, verify.py, trust_eval.py, reask_eval.py,
+               final_eval.py
+tests/         unit tests for voting, the verifier, trust scorer, pipeline, resume, final
+               evaluation and API
 ```
 
-## Results so far (GSM8K test split, 100 questions)
+## Final results (GSM8K test split, 300 questions)
+Code prompt v2, trust calibrated on 300 train questions, no re-ask step. The
+evaluation script was written before these results existed. The first 100 test
+questions were seen during development, so the 200 new ones are also shown alone.
+
+| Method | All 300 (95% CI) | New 200 (95% CI) |
+|---|---|---|
+| qwen2.5:3b | 80.7% (75.8-84.7) | 82.0% (76.1-86.7) |
+| llama3.2:3b (best single model on train) | 77.0% (71.9-81.4) | 76.5% (70.2-81.8) |
+| gemma2:2b | 64.3% (58.8-69.5) | 63.5% (56.6-69.9) |
+| Majority vote | 83.3% (78.7-87.1) | 85.0% (79.4-89.3) |
+| Verified-first rule | 85.3% (80.9-88.9) | 87.5% (82.2-91.4) |
+| **TrustMAS trust vote** | **85.0%** (80.5-88.6) | **86.5%** (81.1-90.6) |
+
+McNemar exact test on all 300:
+- vs majority vote: fixed 11, broke 6, p = 0.33. **Not significant.**
+- vs llama3.2:3b: fixed 27, broke 3, p < 0.001. Significant.
+
+The simple verified-first rule does as well as the learned trust scores, so the
+code check, not the calibration, appears to be the useful part.
+
+## Earlier results (development, first 100 test questions)
 | Method | Accuracy |
 |---|---|
 | qwen2.5:3b | 78% |
@@ -78,7 +119,7 @@ tests/         unit tests for voting, the verifier, trust scorer and pipeline
 vs majority vote: trust fixed 6 questions, broke 1 (p = 0.13 on 100 questions,
 not yet significant).
 
-## Optimisation log (train split only; test untouched)
+## Optimisation log (first 100 train questions; test untouched)
 | Change | 5-fold CV on train |
 |---|---|
 | v1 setup | trust vote 93% (majority 90%, best single 93%) |
@@ -90,9 +131,9 @@ not yet significant).
 compare with/without re-ask, not with the CV rows.)
 
 Train is near its ceiling (oracle 98-99%), so 100 train questions can't show
-small gains. Next: more calibration questions (300) before further tuning.
+small gains. The final evaluation therefore calibrates on 300.
 
 ## Next
-- 300 train + 300 test questions for a significant final comparison
 - Planner
-- API, frontend, Docker test
+- Frontend
+- Docker test
