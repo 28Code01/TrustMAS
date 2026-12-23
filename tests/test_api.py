@@ -50,3 +50,40 @@ def test_ollama_down_gives_clear_error_and_frees_the_lock(client, monkeypatch):
 def test_second_question_is_refused_while_busy(client):
     with api._busy:
         assert client.post("/solve", json=Q).status_code == 429
+
+
+def events(r):
+    return [json.loads(x) for x in r.text.splitlines() if x]
+
+
+def test_stream_sends_each_step_and_matches_solve(client):
+    ev = events(client.post("/solve/stream", json=Q))
+    assert [e["type"] for e in ev] == ["start"] + ["working", "reasoning", "working", "code"] * 2 + ["result"]
+    last = {k: v for k, v in ev[-1].items() if k != "type"}
+    assert last == client.post("/solve", json=Q).json()
+
+
+def test_stream_reports_ollama_down_and_frees_the_lock(client, monkeypatch):
+    def down(*a, **k):
+        raise requests.ConnectionError()
+    monkeypatch.setattr(pipeline, "ask", down)
+    assert events(client.post("/solve/stream", json=Q))[-1]["type"] == "error"
+    assert not api._busy.locked()
+
+
+def test_stream_abandoned_early_frees_the_lock(client):
+    r = api.solve_question_live(api.Question(**Q))
+    assert api._busy.locked()
+    del r
+    assert not api._busy.locked()
+
+
+def test_recheck_shows_the_program_that_was_used(client, monkeypatch):
+    # first programs disagree with both answers; the second try confirms worker a
+    monkeypatch.setattr(pipeline, "ask_code", lambda w, q, **k:
+                        f"```python\nprint({42 if k.get('temperature') else 1})\n```")
+    ev = events(client.post("/solve/stream", json=Q))
+    assert "recheck" in [e["type"] for e in ev]
+    d = ev[-1]
+    assert d["reverified_workers"] == ["a"] and d["verified"] and d["answer"] == 42
+    assert "42" in d["programs"]["a"] and "42" not in d["programs"]["b"]

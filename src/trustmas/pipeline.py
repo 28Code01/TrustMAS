@@ -40,28 +40,50 @@ def reask(answers: dict, ranked, recode) -> tuple:
     return new, fixed
 
 
-def solve(question: str, models: list, trust: dict, m: float = 3,
-          code_prompt: str = "v2", use_reask: bool = True) -> dict:
-    """Run the full loop on one question. Returns the answer and all evidence."""
-    answers, programs = {}, {}
+def solve_steps(question: str, models: list, trust: dict, m: float = 3,
+                code_prompt: str = "v2", use_reask: bool = True):
+    """Run the full loop on one question, yielding an event after every step.
+
+    The last event is {"type": "result", ...} with the answer and all evidence.
+    """
+    answers, programs, reasoning = {}, {}, {}
+    yield {"type": "start", "workers": list(models)}
     for w in models:
-        cot = extract_number(ask(w, question))
-        code = extract_code(ask_code(w, question, prompt=code_prompt))
-        programs[w] = code
-        answers[w] = {"cot": cot, "code": run_code(code)["output"]}
+        yield {"type": "working", "worker": w, "step": "reasoning"}
+        reasoning[w] = ask(w, question)
+        cot = extract_number(reasoning[w])
+        yield {"type": "reasoning", "worker": w, "cot": cot, "text": reasoning[w]}
+
+        yield {"type": "working", "worker": w, "step": "code"}
+        programs[w] = extract_code(ask_code(w, question, prompt=code_prompt))
+        answers[w] = {"cot": cot, "code": run_code(programs[w])["output"]}
+        yield {"type": "code", "worker": w, "code": answers[w]["code"], "program": programs[w]}
 
     ranked = trust_scores(answers, trust, m)
     fixed = []
-    if use_reask:
+    if use_reask and not _winner_verified(ranked):
+        yield {"type": "recheck"}
+        retried = {}
+
         def recode(w):
-            c = extract_code(ask_code(w, question, prompt=code_prompt, temperature=0.7))
-            return run_code(c)["output"]
+            retried[w] = extract_code(ask_code(w, question, prompt=code_prompt, temperature=0.7))
+            return run_code(retried[w])["output"]
         answers, fixed = reask(answers, ranked, recode)
         if fixed:
+            programs.update({w: retried[w] for w in fixed})  # show the program that was used
             ranked = trust_scores(answers, trust, m)
 
-    return {"answer": ranked[0][0] if ranked else None,
-            "verified": _winner_verified(ranked),
-            "reverified_workers": fixed,
-            "ranking": [{"answer": k, "trust": s, "evidence": e} for k, s, e in ranked],
-            "workers": answers, "programs": programs}
+    yield {"type": "result",
+           "answer": ranked[0][0] if ranked else None,
+           "verified": _winner_verified(ranked),
+           "reverified_workers": fixed,
+           "ranking": [{"answer": k, "trust": s, "evidence": e} for k, s, e in ranked],
+           "workers": answers, "programs": programs, "reasoning": reasoning}
+
+
+def solve(question: str, models: list, trust: dict, m: float = 3,
+          code_prompt: str = "v2", use_reask: bool = True) -> dict:
+    """Run the full loop on one question. Returns the answer and all evidence."""
+    for event in solve_steps(question, models, trust, m, code_prompt, use_reask):
+        pass
+    return {k: v for k, v in event.items() if k != "type"}

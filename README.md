@@ -50,8 +50,23 @@ python -m uvicorn trustmas.api:app --app-dir src --host 127.0.0.1 --port 8000
 - `GET /health`: is the server up, and is it busy
 - `POST /solve` with `{"question": "..."}`: answer, trust ranking, each worker's
   answer and program. One question at a time, about 50 s on CPU.
+- `POST /solve/stream`: the same, but sends one JSON line as each step finishes
 
 Keep it on `127.0.0.1`: it runs model-written code on this PC.
+
+## Frontend (React + Vite)
+Needs Node.js. Install once:
+```
+cd frontend
+npm install
+```
+Then, with the API running in another terminal:
+```
+npm run dev
+```
+Open http://localhost:5173. The page forwards `/api` calls to the API on port 8000
+and shows each model's work live. Until you ask something it shows a saved real run
+(`frontend/src/example.json`).
 
 ## Docker
 Only the app runs in Docker; Ollama keeps running on Windows (lighter on a
@@ -78,6 +93,7 @@ src/trustmas/
   api.py       FastAPI backend: /health and /solve
   resume.py    reads saved rows so interrupted runs can continue
   paths.py     result file names (_train / _v2 suffixes)
+frontend/      React page: question, answer, each model's check, trust scores
 scripts/       baseline.py, majority_vote.py, verify.py, trust_eval.py, reask_eval.py,
                final_eval.py
 tests/         unit tests for voting, the verifier, trust scorer, pipeline, resume, final
@@ -135,5 +151,4 @@ small gains. The final evaluation therefore calibrates on 300.
 
 ## Next
 - Planner
-- Frontend
 - Docker test

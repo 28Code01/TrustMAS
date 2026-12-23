@@ -1,0 +1,57 @@
+{
+  "question": "A library has a number of books. 35% of them are intended for children and 104 of them are for adults. How many books are in the library?",
+  "result": {
+    "type": "result",
+    "answer": 160.0,
+    "verified": true,
+    "reverified_workers": [],
+    "ranking": [
+      {
+        "answer": 160.0,
+        "trust": 11.154,
+        "evidence": [
+          "qwen2.5:3b CoT +code (98%)",
+          "llama3.2:3b CoT (80%)"
+        ]
+      },
+      {
+        "answer": 291.0,
+        "trust": 3.139,
+        "evidence": [
+          "gemma2:2b CoT (55%)"
+        ]
+      },
+      {
+        "answer": 297.14285714285717,
+        "trust": 0.413,
+        "evidence": [
+          "llama3.2:3b code (7%)"
+        ]
+      }
+    ],
+    "workers": {
+      "qwen2.5:3b": {
+        "cot": "160",
+        "code": "160.0"
+      },
+      "llama3.2:3b": {
+        "cot": "160",
+        "code": "297.14285714285717"
+      },
+      "gemma2:2b": {
+        "cot": "291",
+        "code": null
+      }
+    },
+    "programs": {
+      "qwen2.5:3b": "adult_books = 104\nchildren_books_percentage = 0.35\ntotal_books = adult_books / (1 - children_books_percentage)\nprint(total_books)",
+      "llama3.2:3b": "children_books_percentage = 0.35\nadult_books = 104\ntotal_books = adult_books / children_books_percentage\nprint(total_books)",
+      "gemma2:2b": "children_books = 0.35 * total_books\nadult_books = 104\ntotal_books = adult_books + children_books\nprint(total_books)"
+    },
+    "reasoning": {
+      "qwen2.5:3b": "To solve this problem, we need to determine the total number of books in the library. Let's denote the total number of books in the library by \\( x \\).\n\nGiven:\n- 35% of the books are intended for children.\n- 104 books are intended for adults.\n\nFirst, we can express the number of books for children as 35% of the total number of books:\n\\[ \\text{Number of books for children} = 0.35x \\]\n\nSince the total number of books is the sum of the books for children and the books for adults, we can write:\n\\[ x = \\text{Number of books for children} + \\text{Number of books for adults} \\]\n\\[ x = 0.35x + 104 \\]\n\nNext, we need to isolate \\( x \\). Subtract \\( 0.35x \\) from both sides of the equation:\n\\[ x - 0.35x = 104 \\]\n\\[ 0.65x = 104 \\]\n\nNow, solve for \\( x \\) by dividing both sides by 0.65:\n\\[ x = \\frac{104}{0.65} \\]\n\nPerform the division:\n\\[ x = 160 \\]\n\nFinal answer: 160",
+      "llama3.2:3b": "To solve this problem, we can start by using the information that 35% of the books are for children. Let's call the total number of books \"x\".\n\nSince 35% of the books are for children, we can set up the equation:\n\n0.35x = number of children's books\n\nWe don't know the number of children's books, but we can express it in terms of x.\n\nNext, we are told that 104 books are for adults. Since the remaining 65% of the books are for adults, we can set up the equation:\n\n0.65x = 104\n\nNow we have two equations and two variables. We can solve for x by dividing both sides of the second equation by 0.65:\n\nx = 104 / 0.65\nx = 160\n\nSo, the total number of books in the library is 160.\n\nFinal answer: 160",
+      "gemma2:2b": "Here's how to solve the problem step-by-step:\n\n**1. Understand the Relationship:**\n\n* We know that 104 books are for adults.\n* We also know that 35% of the books are for children. \n\n**2.  Find the Total Percentage:**\n\n* The total percentage of books for children and adults is 35% + 100% = 135%\n\n**3.  Calculate the Total Number of Books:**\n\n* We know that 104 books are for adults, and we need to find the total number of books.\n*  Let 'x' be the total number of books in the library.\n*  We can set up an equation: 0.35x = 104 \n*  Solve for 'x': x = 104 / 0.35 \n*  Calculate the value of 'x': x = 291.43 (approximately)\n\n**4.  Final Answer:**\n\n* Final answer: **291** \n\n\n**Therefore, there are approximately 291 books in the library.** \n"
+    }
+  }
+}

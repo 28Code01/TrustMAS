@@ -6,3 +6,5 @@ results/*.csv
 results/*.jsonl
 results/*.json
 results/
+node_modules/
+frontend/dist/
