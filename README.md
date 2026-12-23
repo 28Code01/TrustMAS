@@ -28,6 +28,7 @@ questions are shuffled with a fixed seed, so every model sees the same ones.
 | 6. Final comparison, 300 train + 300 test | `python scripts\final_eval.py --n 300` | printed, `results\trust_params_v2.json` |
 | Tuning (train only, test untouched) | `python scripts\trust_eval.py --cv 5 [--variant v2]` | printed |
 | Re-ask step (train only while tuning) | `python scripts\reask_eval.py --split train --variant v2` | `results\reask_train_v2.csv` |
+| Planner check (train only) | `python scripts\planner_eval.py --n 100` | `results\verify_<model>_train_v2_plan.csv` |
 
 `verify.py --prompt v2` uses the improved code prompt; its files get a `_v2`
 suffix, and every generated program is saved to `results\programs_*.jsonl`.
@@ -88,14 +89,14 @@ src/trustmas/
   vote.py      majority vote (non-trust baseline)
   verifier.py  extract + run model-written Python (guarded, isolated, time-limited)
   trust.py     per-worker trust calibration + evidence-weighted trust vote
-  pipeline.py  solve(): the full loop for one question (workers -> verifier ->
+  pipeline.py  solve(): the full loop for one question (planner -> workers -> verifier ->
                trust vote -> re-ask when the winner isn't code-verified)
   api.py       FastAPI backend: /health and /solve
   resume.py    reads saved rows so interrupted runs can continue
   paths.py     result file names (_train / _v2 suffixes)
 frontend/      React page: question, answer, each model's check, trust scores
 scripts/       baseline.py, majority_vote.py, verify.py, trust_eval.py, reask_eval.py,
-               final_eval.py
+               final_eval.py, planner_eval.py
 tests/         unit tests for voting, the verifier, trust scorer, pipeline, resume, final
                evaluation and API
 ```
@@ -150,5 +151,5 @@ Train is near its ceiling (oracle 98-99%), so 100 train questions can't show
 small gains. The final evaluation therefore calibrates on 300.
 
 ## Next
-- Planner
+- Planner: written, off by default; still to be measured with `planner_eval.py`
 - Docker test

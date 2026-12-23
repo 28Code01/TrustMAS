@@ -59,3 +59,25 @@ def ask_code(model: str, question: str, timeout: int = 300, prompt: str = "v1",
     """A Python program that computes the answer (checked by the verifier)."""
     return _generate(model, CODE_PROMPTS[prompt].format(question=question), timeout,
                      temperature)
+
+
+PLAN_PROMPT = ("Make a short plan for solving the math word problem below.\n"
+               "Rules:\n"
+               "- Write 2 to 5 numbered steps, one line each.\n"
+               "- Each step says what to find and which numbers from the problem it uses.\n"
+               "- Do not calculate anything and do not give the answer.\n"
+               "Reply with the numbered steps and nothing else.\n\n"
+               "Question: {question}")
+
+
+def ask_plan(model: str, question: str, timeout: int = 300) -> str:
+    """The planner's call: steps to follow, no calculation."""
+    return _generate(model, PLAN_PROMPT.format(question=question), timeout).strip()
+
+
+def with_plan(question: str, plan: str | None) -> str:
+    """The question as the workers see it. Without a plan it is unchanged."""
+    if not plan:
+        return question
+    return (f"{question}\n\nSuggested plan (follow it where it fits the question, "
+            f"ignore any step that is wrong):\n{plan}")

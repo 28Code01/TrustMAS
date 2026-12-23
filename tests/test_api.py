@@ -87,3 +87,9 @@ def test_recheck_shows_the_program_that_was_used(client, monkeypatch):
     d = ev[-1]
     assert d["reverified_workers"] == ["a"] and d["verified"] and d["answer"] == 42
     assert "42" in d["programs"]["a"] and "42" not in d["programs"]["b"]
+
+
+def test_planner_is_used_only_when_asked_for(client, monkeypatch):
+    monkeypatch.setattr(pipeline, "ask_plan", lambda m, q: "1. Add")
+    assert client.post("/solve", json=Q).json()["plan"] is None
+    assert client.post("/solve", json={**Q, "use_planner": True}).json()["plan"] == "1. Add"

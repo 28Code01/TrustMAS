@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from trustmas.paths import result_path
-from trustmas.pipeline import solve, solve_steps
+from trustmas.pipeline import PLANNER, solve, solve_steps
 from trustmas.trust import WorkerTrust
 
 app = FastAPI(title="TrustMAS")
@@ -26,6 +26,7 @@ _busy = Lock()  # a CPU-only laptop can handle one question at a time
 class Question(BaseModel):
     question: str = Field(min_length=5, max_length=2000)
     use_reask: bool = True
+    use_planner: bool = False  # experimental, see scripts/planner_eval.py
 
 
 def load_params() -> dict:
@@ -47,7 +48,8 @@ def _prepare(q: Question) -> dict:
     if not _busy.acquire(blocking=False):
         raise HTTPException(429, "Already solving a question. Try again when it finishes.")
     return {"question": q.question, "models": list(trust), "trust": trust, "m": params["M"],
-            "code_prompt": params["code_prompt"], "use_reask": q.use_reask}
+            "code_prompt": params["code_prompt"], "use_reask": q.use_reask,
+            "planner": PLANNER if q.use_planner else None}
 
 
 def _ollama_error(e: Exception) -> str:

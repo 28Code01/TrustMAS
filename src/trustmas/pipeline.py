@@ -1,5 +1,8 @@
-"""The TrustMAS loop for one question: workers -> verifier -> trust vote -> re-ask.
+"""The TrustMAS loop for one question:
+(planner ->) workers -> verifier -> trust vote -> re-ask.
 
+0. Optional: the planner breaks the question into steps for the workers.
+   Off by default until scripts/planner_eval.py shows that it helps.
 1. Every worker answers in plain reasoning (CoT) and writes a Python program.
 2. The verifier runs each program; a worker is VERIFIED when its program's
    output equals its own CoT answer.
@@ -11,9 +14,12 @@
    exactly like any verified one (p_verified from calibration).
 """
 from trustmas.data import extract_number
-from trustmas.llm import ask, ask_code
+from trustmas.llm import ask, ask_code, ask_plan, with_plan
 from trustmas.trust import trust_scores, _agree
 from trustmas.verifier import extract_code, run_code
+
+# The best single model on the 300 train questions.
+PLANNER = "llama3.2:3b"
 
 
 def _winner_verified(ranked) -> bool:
@@ -41,13 +47,20 @@ def reask(answers: dict, ranked, recode) -> tuple:
 
 
 def solve_steps(question: str, models: list, trust: dict, m: float = 3,
-                code_prompt: str = "v2", use_reask: bool = True):
+                code_prompt: str = "v2", use_reask: bool = True,
+                planner: str | None = None):
     """Run the full loop on one question, yielding an event after every step.
 
     The last event is {"type": "result", ...} with the answer and all evidence.
     """
     answers, programs, reasoning = {}, {}, {}
     yield {"type": "start", "workers": list(models)}
+    plan = None
+    if planner:
+        yield {"type": "planning", "worker": planner}
+        plan = ask_plan(planner, question)
+        yield {"type": "plan", "worker": planner, "text": plan}
+    question = with_plan(question, plan)
     for w in models:
         yield {"type": "working", "worker": w, "step": "reasoning"}
         reasoning[w] = ask(w, question)
@@ -78,12 +91,14 @@ def solve_steps(question: str, models: list, trust: dict, m: float = 3,
            "verified": _winner_verified(ranked),
            "reverified_workers": fixed,
            "ranking": [{"answer": k, "trust": s, "evidence": e} for k, s, e in ranked],
-           "workers": answers, "programs": programs, "reasoning": reasoning}
+           "workers": answers, "programs": programs, "reasoning": reasoning,
+           "plan": plan}
 
 
 def solve(question: str, models: list, trust: dict, m: float = 3,
-          code_prompt: str = "v2", use_reask: bool = True) -> dict:
+          code_prompt: str = "v2", use_reask: bool = True,
+          planner: str | None = None) -> dict:
     """Run the full loop on one question. Returns the answer and all evidence."""
-    for event in solve_steps(question, models, trust, m, code_prompt, use_reask):
+    for event in solve_steps(question, models, trust, m, code_prompt, use_reask, planner):
         pass
     return {k: v for k, v in event.items() if k != "type"}
