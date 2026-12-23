@@ -1,10 +1,10 @@
 .venv/
 __pycache__/
 data/*.jsonl
-results/*.csv
 .env
-results/*.jsonl
-results/*.json
-results/
+# Raw results stay local. The calibrated trust values are kept so the demo works
+# straight after cloning.
+results/*
+!results/trust_params_v2.json
 node_modules/
 frontend/dist/

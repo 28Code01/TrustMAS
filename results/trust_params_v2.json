@@ -1,0 +1,26 @@
+{
+  "calibration_split": "train",
+  "n_calibration": 300,
+  "code_prompt": "v2",
+  "M": 20,
+  "workers": {
+    "qwen2.5:3b": {
+      "p_verified": 0.9828326180257511,
+      "p_unverified": 0.6901408450704225,
+      "p_code": 0.203125,
+      "n": 300
+    },
+    "llama3.2:3b": {
+      "p_verified": 0.9804878048780488,
+      "p_unverified": 0.797979797979798,
+      "p_code": 0.07368421052631578,
+      "n": 300
+    },
+    "gemma2:2b": {
+      "p_verified": 0.9147286821705426,
+      "p_unverified": 0.5485714285714286,
+      "p_code": 0.09090909090909091,
+      "n": 300
+    }
+  }
+}

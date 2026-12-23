@@ -1,176 +1,242 @@
-# TrustMAS
-Trust-aware multi-agent LLM framework (SRM final-year major project).
-3 workers + code verifier + trust scorer, evaluated on GSM8K. A planner was also
-built and tested, but it lowered accuracy, so it is off by default
-([results](#planner-experiment-first-100-train-questions)).
+<div align="center">
 
-## Setup (Windows, PowerShell)
+# TrustMAS
+
+**Three small AI models solve the same maths problem. Each one checks itself with code, and the most trusted answer wins.**
+
+![Python](https://img.shields.io/badge/Python-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB)
+![Ollama](https://img.shields.io/badge/Ollama-local%20models-000000?logo=ollama&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Results](#results) · [Reproduce](#reproduce-the-results) · [Limitations](#limitations)
+
+</div>
+
+![The TrustMAS page: three models give different answers to a library question, and 160 wins because one model's program confirms it](docs/images/demo.png)
+
+<p align="center"><em>A real run. The models disagree, one program confirms 160, and 160 is correct.</em></p>
+
+## The idea
+
+Small language models give wrong answers as confidently as right ones. TrustMAS asks each model to solve the problem twice: once in words, and once as a Python program that we run. **When the two answers match, the model is right 87–97% of the time. When they don't, it is wrong more often than right.**
+
+| Model | Right when its code agrees | Right when it doesn't |
+|---|---:|---:|
+| qwen2.5:3b | **97.1%** (204 of 210) | 42.2% (38 of 90) |
+| llama3.2:3b | **96.2%** (176 of 183) | 47.0% (55 of 117) |
+| gemma2:2b | **87.0%** (120 of 138) | 45.1% (73 of 162) |
+
+<sub>300 GSM8K test questions. "Doesn't" includes programs that crashed or printed no number.</sub>
+
+Everything runs on an ordinary laptop: no GPU, no API key, no paid service.
+
+## How it works
+
+```mermaid
+flowchart LR
+    Q([Question]) --> A[qwen2.5:3b]
+    Q --> B[llama3.2:3b]
+    Q --> C[gemma2:2b]
+    A --> V{{"Run each program:<br/>does it match the<br/>model's own answer?"}}
+    B --> V
+    C --> V
+    V --> T["Trust vote"]
+    T -->|confirmed by code| R([Final answer])
+    T -->|not confirmed| X["Retry the programs<br/>once, vote again"]
+    X --> R
 ```
+
+1. **Answer twice.** Each model reasons in words, then writes a Python program.
+2. **Verify.** The program runs in a separate process with a time limit. If its output equals the model's own answer, that answer is *verified*.
+3. **Vote by trust.** Each piece of evidence adds weight to an answer, based on how often that kind of evidence was right on 300 training questions.
+4. **Retry.** If no program confirms the winner, the unverified models write their programs once more and the vote runs again.
+
+<details>
+<summary><b>The trust formula</b></summary>
+
+<br/>
+
+Each piece of evidence adds this weight to the answer it supports:
+
+$$w = \log\frac{p}{1-p} + \log(M-1)$$
+
+- **p** is how often this evidence was right for this model in training. For example, qwen's verified answers have p = 0.98 and its unverified ones 0.69.
+- **M** (20, tuned on training data) is the number of plausible answers. Independent models rarely land on the same wrong number, so agreement is evidence too.
+
+The answer with the highest total wins. The code is in [`trust.py`](src/trustmas/trust.py).
+
+</details>
+
+## Quick start
+
+You need [Python 3.12+](https://www.python.org/), [Node.js](https://nodejs.org/) and [Ollama](https://ollama.com/). Built and tested on Windows 11 with about 14 GB of usable RAM and no GPU. The models take about 5 GB of disk space.
+
+**1. Install** (PowerShell)
+
+```powershell
+git clone https://github.com/28Code01/TrustMAS.git
+cd TrustMAS
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
+npm --prefix frontend install
 ollama pull qwen2.5:3b
 ollama pull llama3.2:3b
 ollama pull gemma2:2b
 ```
-Runs 2-4B models on CPU (16 GB RAM, no NVIDIA GPU): fine for development,
-about 10-20 s per question per model.
 
-## Pipeline
-Run from the project folder, in this order. Keep `--n` the same everywhere:
-questions are shuffled with a fixed seed, so every model sees the same ones.
+**2. Start the backend**
 
-| Step | Command | Output |
-|---|---|---|
-| 1. Single-model baseline (chain of thought) | `python scripts\baseline.py --model qwen2.5:3b --n 100` | `results\baseline_<model>.csv` |
-| 2. Majority vote over the 3 workers | `python scripts\majority_vote.py` | `results\majority_vote.csv` |
-| 3. Code verifier (model writes Python, we run it) | `python scripts\verify.py --model qwen2.5:3b --n 100` | `results\verify_<model>.csv` |
-| 4. Calibration data: steps 1 and 3 again with `--split train` | `... --split train` | `results\*_train.csv` |
-| 5. Trust scorer: calibrate on train, evaluate on test | `python scripts\trust_eval.py` | `results\trust_eval.csv`, `results\trust_params.json` |
-| 6. Final comparison, 300 train + 300 test | `python scripts\final_eval.py --n 300` | printed, `results\trust_params_v2.json` |
-| Tuning (train only, test untouched) | `python scripts\trust_eval.py --cv 5 [--variant v2]` | printed |
-| Re-ask step (train only while tuning) | `python scripts\reask_eval.py --split train --variant v2` | `results\reask_train_v2.csv` |
-| Planner check (train only) | `python scripts\planner_eval.py --n 100` | `results\verify_<model>_train_v2_plan.csv` |
-
-`verify.py --prompt v2` uses the improved code prompt; its files get a `_v2`
-suffix, and every generated program is saved to `results\programs_*.jsonl`.
-
-Run steps 1, 3 and 4 once per model (`qwen2.5:3b`, `llama3.2:3b`, `gemma2:2b`).
-The trust scorer never sees test answers while calibrating.
-Every script saves results as it goes, so a crash keeps finished work. Add
-`--resume` to `baseline.py` or `verify.py` to continue from the saved rows.
-
-Step 6 needs steps 1, 3 and 4 with `--n 300`, and `--prompt v2` for `verify.py`.
-It refuses to run on incomplete data.
-
-Tests: `python -m pytest -q tests`
-
-## API
-Needs Ollama running and `results\trust_params_v2.json` (written by step 6).
-```
+```powershell
 python -m uvicorn trustmas.api:app --app-dir src --host 127.0.0.1 --port 8000
 ```
-- `GET /health`: is the server up, and is it busy
-- `POST /solve` with `{"question": "..."}`: answer, trust ranking, each worker's
-  answer and program. One question at a time, about 50 s on CPU.
-- `POST /solve/stream`: the same, but sends one JSON line as each step finishes
 
-Keep it on `127.0.0.1`: it runs model-written code on this PC.
+**3. Start the page** in a second terminal
 
-## Frontend (React + Vite)
-Needs Node.js. Install once:
-```
-cd frontend
-npm install
-```
-Then, with the API running in another terminal:
-```
-npm run dev
-```
-Open http://localhost:5173. The page forwards `/api` calls to the API on port 8000
-and shows each model's work live. Until you ask something it shows a saved real run
-(`frontend/src/example.json`).
-
-## Docker
-Only the app runs in Docker; Ollama keeps running on Windows (lighter on a
-CPU-only laptop). The container reaches it at `host.docker.internal:11434`.
-```
-docker compose build
-docker compose run --rm trustmas                     # run the tests
-docker compose run --rm trustmas python scripts/trust_eval.py
-```
-Results are written to `results\` in this folder. If the container can't reach
-Ollama, set a Windows user environment variable `OLLAMA_HOST=0.0.0.0` and
-restart Ollama (by default it only listens to programs on this PC).
-
-Tested with Docker Desktop (WSL 2) on Windows 11: all tests pass, `final_eval.py`
-gives the same final results as outside Docker, and the container reaches Ollama
-without the `OLLAMA_HOST` change. The React page is not part of the image.
-
-Careful: `baseline.py` without `--resume` overwrites the saved
-`results\baseline_<model>.csv`, in Docker too.
-
-## Code layout
-```
-src/trustmas/
-  data.py      GSM8K loader, answer extraction, scoring
-  llm.py       Ollama client: ask() for chain of thought, ask_code() for Python
-  vote.py      majority vote (non-trust baseline)
-  verifier.py  extract + run model-written Python (guarded, isolated, time-limited)
-  trust.py     per-worker trust calibration + evidence-weighted trust vote
-  pipeline.py  solve(): the full loop for one question (workers -> verifier ->
-               trust vote -> re-ask when the winner isn't code-verified); optional planner first
-  api.py       FastAPI backend: /health and /solve
-  resume.py    reads saved rows so interrupted runs can continue
-  paths.py     result file names (_train / _v2 suffixes)
-frontend/      React page: question, answer, each model's check, trust scores
-scripts/       baseline.py, majority_vote.py, verify.py, trust_eval.py, reask_eval.py,
-               final_eval.py, planner_eval.py
-tests/         unit tests for voting, the verifier, trust scorer, pipeline, resume, final
-               evaluation and API
+```powershell
+npm --prefix frontend run dev
 ```
 
-## Final results (GSM8K test split, 300 questions)
-Code prompt v2, trust calibrated on 300 train questions, no re-ask step. The
-evaluation script was written before these results existed. The first 100 test
-questions were seen during development, so the 200 new ones are also shown alone.
+Open **http://localhost:5173** and ask a maths word problem. An answer takes about a minute on a laptop CPU, and you can watch each model work. The page opens on a saved run, so you can look around before starting the models.
 
-| Method | All 300 (95% CI) | New 200 (95% CI) |
-|---|---|---|
-| qwen2.5:3b | 80.7% (75.8-84.7) | 82.0% (76.1-86.7) |
-| llama3.2:3b (best single model on train) | 77.0% (71.9-81.4) | 76.5% (70.2-81.8) |
-| gemma2:2b | 64.3% (58.8-69.5) | 63.5% (56.6-69.9) |
-| Majority vote | 83.3% (78.7-87.1) | 85.0% (79.4-89.3) |
-| Verified-first rule | 85.3% (80.9-88.9) | 87.5% (82.2-91.4) |
-| **TrustMAS trust vote** | **85.0%** (80.5-88.6) | **86.5%** (81.1-90.6) |
+## Results
 
-McNemar exact test on all 300:
-- vs majority vote: fixed 11, broke 6, p = 0.33. **Not significant.**
-- vs llama3.2:3b: fixed 27, broke 3, p < 0.001. Significant.
+![Bar chart of the scores below](docs/images/results.png)
 
-The simple verified-first rule does as well as the learned trust scores, so the
-code check, not the calibration, appears to be the useful part.
+300 questions from the [GSM8K](https://huggingface.co/datasets/openai/gsm8k) test split:
 
-## Earlier results (development, first 100 test questions)
-| Method | Accuracy |
-|---|---|
-| qwen2.5:3b | 78% |
-| llama3.2:3b | 78% |
-| gemma2:2b | 65% |
-| Majority vote (3 workers) | 80% |
-| Verified-first rule | 81% |
-| **TrustMAS trust vote** (code prompt v1, calibrated on 100 train questions) | **85%** |
-| Oracle: any worker's answer or code right (upper bound) | 95% |
+| Method | All 300 (95% CI) | 200 unseen in development (95% CI) |
+|---|---:|---:|
+| gemma2:2b | 64.3% (58.8–69.5) | 63.5% (56.6–69.9) |
+| llama3.2:3b | 77.0% (71.9–81.4) | 76.5% (70.2–81.8) |
+| qwen2.5:3b | 80.7% (75.8–84.7) | 82.0% (76.1–86.7) |
+| Majority vote | 83.3% (78.7–87.1) | 85.0% (79.4–89.3) |
+| **TrustMAS** | **85.0%** (80.5–88.6) | **86.5%** (81.1–90.6) |
+| Verified-first rule | 85.3% (80.9–88.9) | 87.5% (82.2–91.4) |
 
-vs majority vote: trust fixed 6 questions, broke 1 (p = 0.13 on 100 questions,
-not yet significant).
+**What we can claim**
 
-## Optimisation log (first 100 train questions; test untouched)
-| Change | 5-fold CV on train |
-|---|---|
-| v1 setup | trust vote 93% (majority 90%, best single 93%) |
-| v2 code prompt + verifier prints trailing `answer = ...` | 92% (more programs run: qwen 90->97%, gemma 91->96%) |
-| + re-ask when winner not code-verified (v2) | 94% -> 94% (8 workers re-verified, 1 winner changed) |
-| + re-ask with v1 prompt | 94% -> 95% (+1 question) |
+- **TrustMAS beats llama3.2:3b**, the best single model in training: it fixed 27 answers and broke 3 (p < 0.001).
+- **The lead over majority vote is not proven.** It fixed 11 and broke 6 (p = 0.33), which could be luck.
+- **The code check does most of the work.** A simple rule, "take the majority among verified answers", scores as well as the learned trust weights.
 
-(Re-ask rows calibrate and score on the same 100 train questions, so they
-compare with/without re-ask, not with the CV rows.)
+**How we kept it fair:** the trust weights come only from training questions, the evaluation script was written before the final results existed, and the 200 questions never used in development are reported separately. p-values are from McNemar's exact test.
 
-Train is near its ceiling (oracle 98-99%), so 100 train questions can't show
-small gains. The final evaluation therefore calibrates on 300.
+The scores measure the trust vote without the retry step. The live demo uses the retry.
 
-## Planner experiment (first 100 train questions)
-llama3.2:3b writes 2-5 short steps, which all three workers get with the question.
-Rule fixed before the run: switch the planner on only if TrustMAS gets more right.
+### What didn't work: a planner
 
-| Method | Without planner | With planner |
-|---|---|---|
+We also built a planner that splits each question into steps before the models start. The rule was set in advance: keep it only if it helps.
+
+| 100 training questions | Without planner | With planner |
+|---|---:|---:|
 | qwen2.5:3b | 88% | 81% |
 | llama3.2:3b | 93% | 74% |
 | gemma2:2b | 67% | 63% |
-| **TrustMAS** (5-fold CV) | **92%** | **84%** |
+| **TrustMAS** (5-fold cross-validation) | **92%** | **84%** |
 
-The planner fixed 4 questions and broke 12 (McNemar exact p = 0.077, not
-significant at 0.05). It gave no gain, so it stays off, and the final results above
-don't use it. This covers one planner prompt and one 3B planner model, not planners
-in general. The cause was not tested.
+It fixed 4 answers and broke 12 (p = 0.077), so it stays off. This covers one prompt and one 3B planner model, not planners in general.
+
+<details>
+<summary><b>Development log</b></summary>
+
+<br/>
+
+Tuning used the first 100 training questions only.
+
+| Change | Accuracy on training questions |
+|---|---|
+| First version | 93% (majority vote 90%, best single model 93%) |
+| Better code prompt, and print a trailing `answer = ...` | 92%, but more programs run (qwen 90→97%, gemma 91→96%) |
+| Retry step | 94% → 94% (8 models newly verified, 1 winner changed) |
+| Retry step with the first code prompt | 94% → 95% |
+
+The first two rows use 5-fold cross-validation. The retry rows calibrate and score on the same questions, so compare them only with each other. Accuracy was already near its ceiling (98–99% if we could always pick the right answer), so the final evaluation calibrates on 300 questions.
+
+An early test on 100 test questions gave TrustMAS 85% and majority vote 80% (p = 0.13). With 300 questions, that gap shrank to 1.7 points.
+
+</details>
+
+## Reproduce the results
+
+Activate `.venv` and run from the project folder. The full run takes many hours on a CPU. Every script saves as it goes, and `--resume` continues an interrupted run.
+
+> [!WARNING]
+> `baseline.py` and `verify.py` replace that model's saved results unless you add `--resume`.
+
+For **each** model (`qwen2.5:3b`, `llama3.2:3b`, `gemma2:2b`):
+
+```powershell
+python scripts\baseline.py --model qwen2.5:3b --n 300 --split train --resume
+python scripts\verify.py   --model qwen2.5:3b --n 300 --split train --prompt v2 --resume
+python scripts\baseline.py --model qwen2.5:3b --n 300 --resume
+python scripts\verify.py   --model qwen2.5:3b --n 300 --prompt v2 --resume
+```
+
+Then compare the methods:
+
+```powershell
+python scripts\final_eval.py --n 300
+```
+
+Questions are shuffled with a fixed seed, so every model gets the same ones. Model answers vary a little between runs, so expect close scores, not identical ones.
+
+| Also available | Command |
+|---|---|
+| Unit tests (no models needed) | `python -m pytest -q tests` |
+| Planner experiment | `python scripts\planner_eval.py --n 100` |
+| Cross-validation on training questions | `python scripts\trust_eval.py --cv 5 --variant v2` |
+| Retry step experiment | `python scripts\reask_eval.py --split train --variant v2` |
+
+## API
+
+| Endpoint | What it does |
+|---|---|
+| `POST /solve` | Takes `{"question": "..."}`. Returns the answer, the trust ranking, and each model's reasoning and program |
+| `POST /solve/stream` | The same, sent as one JSON line per step while the models work |
+| `GET /health` | Says if the server is up, and if it is busy |
+
+It solves one question at a time. Interactive docs are at http://127.0.0.1:8000/docs while the backend runs.
+
+## Docker
+
+The image holds the Python side (tests, evaluation, model runs). Ollama stays on the host, and the web page is not included.
+
+```powershell
+docker compose build
+docker compose run --rm trustmas
+```
+
+The second command runs the tests. The final evaluation gives the same scores inside Docker as outside. If the container can't reach Ollama, set the environment variable `OLLAMA_HOST=0.0.0.0` on the host and restart Ollama. That also opens Ollama to other devices on your network, so undo it afterwards.
+
+## Project structure
+
+```
+src/trustmas/
+  pipeline.py    the full loop for one question
+  llm.py         prompts and the Ollama client
+  verifier.py    extracts and runs the models' programs
+  trust.py       trust calibration and the weighted vote
+  vote.py        majority vote, the baseline
+  api.py         FastAPI backend
+  data.py, paths.py, resume.py
+frontend/        React + Vite page
+scripts/         experiments and evaluation
+tests/           unit tests
+results/         trust_params_v2.json (other results stay local)
+```
+
+## Limitations
+
+- **Tested on one kind of problem:** school maths questions with a number as the answer.
+- **Slow on a CPU:** three models run one after another, about a minute per question.
+- **Verified is not proven:** a model can make the same mistake in its words and in its code.
+- **Not a security sandbox:** the verifier screens out common file, network and system calls and limits run time, but that only guards against accidents. Keep the API on `127.0.0.1`.
+
+---
+
+<div align="center">
+<sub>Final-year major project, SRM. Built with <a href="https://ollama.com/">Ollama</a>, <a href="https://huggingface.co/datasets/openai/gsm8k">GSM8K</a>, <a href="https://fastapi.tiangolo.com/">FastAPI</a> and <a href="https://react.dev/">React</a>.</sub>
+</div>
