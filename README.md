@@ -1,6 +1,8 @@
 # TrustMAS
 Trust-aware multi-agent LLM framework (SRM final-year major project).
-Planner + 3 workers + code verifier + trust scorer, evaluated on GSM8K.
+3 workers + code verifier + trust scorer, evaluated on GSM8K. A planner was also
+built and tested, but it lowered accuracy, so it is off by default
+([results](#planner-experiment-first-100-train-questions)).
 
 ## Setup (Windows, PowerShell)
 ```
@@ -89,8 +91,8 @@ src/trustmas/
   vote.py      majority vote (non-trust baseline)
   verifier.py  extract + run model-written Python (guarded, isolated, time-limited)
   trust.py     per-worker trust calibration + evidence-weighted trust vote
-  pipeline.py  solve(): the full loop for one question (planner -> workers -> verifier ->
-               trust vote -> re-ask when the winner isn't code-verified)
+  pipeline.py  solve(): the full loop for one question (workers -> verifier ->
+               trust vote -> re-ask when the winner isn't code-verified); optional planner first
   api.py       FastAPI backend: /health and /solve
   resume.py    reads saved rows so interrupted runs can continue
   paths.py     result file names (_train / _v2 suffixes)
@@ -150,6 +152,21 @@ compare with/without re-ask, not with the CV rows.)
 Train is near its ceiling (oracle 98-99%), so 100 train questions can't show
 small gains. The final evaluation therefore calibrates on 300.
 
+## Planner experiment (first 100 train questions)
+llama3.2:3b writes 2-5 short steps, which all three workers get with the question.
+Rule fixed before the run: switch the planner on only if TrustMAS gets more right.
+
+| Method | Without planner | With planner |
+|---|---|---|
+| qwen2.5:3b | 88% | 81% |
+| llama3.2:3b | 93% | 74% |
+| gemma2:2b | 67% | 63% |
+| **TrustMAS** (5-fold CV) | **92%** | **84%** |
+
+The planner fixed 4 questions and broke 12 (McNemar exact p = 0.077, not
+significant at 0.05). It gave no gain, so it stays off, and the final results above
+don't use it. This covers one planner prompt and one 3B planner model, not planners
+in general. The cause was not tested.
+
 ## Next
-- Planner: written, off by default; still to be measured with `planner_eval.py`
 - Docker test
