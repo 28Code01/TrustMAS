@@ -83,6 +83,13 @@ Results are written to `results\` in this folder. If the container can't reach
 Ollama, set a Windows user environment variable `OLLAMA_HOST=0.0.0.0` and
 restart Ollama (by default it only listens to programs on this PC).
 
+Tested with Docker Desktop (WSL 2) on Windows 11: all tests pass, `final_eval.py`
+gives the same final results as outside Docker, and the container reaches Ollama
+without the `OLLAMA_HOST` change. The React page is not part of the image.
+
+Careful: `baseline.py` without `--resume` overwrites the saved
+`results\baseline_<model>.csv`, in Docker too.
+
 ## Code layout
 ```
 src/trustmas/
@@ -167,6 +174,3 @@ The planner fixed 4 questions and broke 12 (McNemar exact p = 0.077, not
 significant at 0.05). It gave no gain, so it stays off, and the final results above
 don't use it. This covers one planner prompt and one 3B planner model, not planners
 in general. The cause was not tested.
-
-## Next
-- Docker test

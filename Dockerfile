@@ -17,7 +17,9 @@ COPY scripts ./scripts
 COPY tests ./tests
 
 # Run as a non-root user: model-written code from the verifier runs in here too.
-RUN useradd --create-home trustmas && mkdir -p results && chown trustmas results
+# .cache must belong to that user, or the dataset volume mounted there is read-only.
+RUN useradd --create-home trustmas && mkdir -p results /home/trustmas/.cache \
+    && chown trustmas results /home/trustmas/.cache
 USER trustmas
 
 CMD ["python", "-m", "pytest", "-q", "tests"]
